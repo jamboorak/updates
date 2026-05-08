@@ -735,16 +735,51 @@ PAGE_HEAD;
 ?>
     <?php require_once __DIR__ . '/../includes/header.php'; ?>
 
-    <!-- Date Picker Modal -->
-    <div id="datePickerModal" class="date-picker-modal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.75); align-items:center; justify-content:center; z-index:9999; padding:1rem;">
-        <div style="background:#fff; border-radius:1.5rem; padding:2rem; width:min(400px,100%); box-shadow:0 28px 80px rgba(15,23,42,0.2); position:relative;">
+    <!-- Date Picker Modal with Real-Time Availability Calendar -->
+    <div id="datePickerModal" class="date-picker-modal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.75); align-items:center; justify-content:center; z-index:9999; padding:1rem; overflow-y:auto;">
+        <div style="background:#fff; border-radius:1.5rem; padding:2rem; width:min(600px,100%); box-shadow:0 28px 80px rgba(15,23,42,0.2); position:relative; margin:1rem 0;">
             <button onclick="closeDatePickerModal()" style="position:absolute; top:1rem; right:1rem; border:none; background:transparent; font-size:1.8rem; color:#334e68; cursor:pointer;">&times;</button>
+            
             <h2 style="color:#102a43; margin:0 0 1.5rem 0; font-size:1.5rem;"><i class="fas fa-calendar-day"></i> Select Reservation Date</h2>
+            
+            <!-- Quick Date Selection -->
             <div style="margin-bottom:1.5rem;">
-                <label style="display:block; color:#64748b; font-size:0.9rem; margin-bottom:0.5rem;">Choose your date</label>
-                <input type="date" id="selectedReservationDate" style="width:100%; padding:0.75rem; border:2px solid #e2e8f0; border-radius:0.5rem; font-size:1rem;">
+                <label style="display:block; color:#64748b; font-size:0.9rem; margin-bottom:0.5rem;">Quick Select</label>
+                <input type="date" id="selectedReservationDate" style="width:100%; padding:0.75rem; border:2px solid #e2e8f0; border-radius:0.5rem; font-size:1rem;" onchange="loadCalendarAvailability()">
             </div>
-            <button onclick="saveSelectedDate()" style="width:100%; padding:1rem; background:#ff7a3d; color:#fff; border:none; border-radius:0.75rem; font-size:1rem; font-weight:700; cursor:pointer;">Confirm Date</button>
+
+            <!-- Interactive Calendar with Availability -->
+            <div style="margin-bottom:1.5rem;">
+                <label style="display:block; color:#64748b; font-size:0.9rem; margin-bottom:0.75rem; font-weight:600;">📅 Availability Calendar (Next 30 Days)</label>
+                <div id="availabilityCalendar" style="background:#f8fafc; border-radius:1rem; padding:1rem; border:2px solid #e2e8f0;">
+                    <div style="text-align:center; color:#64748b; padding:1rem;">
+                        <i class="fas fa-spinner fa-spin"></i> Loading availability...
+                    </div>
+                </div>
+            </div>
+
+            <!-- Legend -->
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:0.75rem; margin-bottom:1.5rem; padding:1rem; background:#f0f9ff; border-radius:0.75rem;">
+                <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.9rem;">
+                    <div style="width:20px; height:20px; background:#10b981; border-radius:4px;"></div>
+                    <span style="color:#34d399; font-weight:600;">Plenty Available</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.9rem;">
+                    <div style="width:20px; height:20px; background:#f59e0b; border-radius:4px;"></div>
+                    <span style="color:#f59e0b; font-weight:600;">Limited</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.9rem;">
+                    <div style="width:20px; height:20px; background:#ef4444; border-radius:4px;"></div>
+                    <span style="color:#ef4444; font-weight:600;">Fully Booked</span>
+                </div>
+            </div>
+
+            <!-- Availability Summary -->
+            <div id="availabilitySummary" style="display:none; background:#fef3c7; border-left:4px solid #f59e0b; padding:1rem; border-radius:0.5rem; margin-bottom:1.5rem;">
+                <p style="margin:0; color:#92400e; font-size:0.9rem;" id="summaryText"></p>
+            </div>
+
+            <button onclick="saveSelectedDate()" style="width:100%; padding:1rem; background:#ff7a3d; color:#fff; border:none; border-radius:0.75rem; font-size:1rem; font-weight:700; cursor:pointer; transition:all 0.3s ease;" onmouseover="this.style.background='#ff9362'" onmouseout="this.style.background='#ff7a3d'">Confirm Date</button>
         </div>
     </div>
 
@@ -1588,6 +1623,198 @@ PAGE_HEAD;
             button.addEventListener('click', () => setToggle(button.dataset.toggle));
         });
 
+        // ===== REAL-TIME AVAILABILITY FUNCTIONS =====
+        
+        // Load calendar availability for next 30 days
+        async function loadCalendarAvailability() {
+            const calendarDiv = document.getElementById('availabilityCalendar');
+            const dateInput = document.getElementById('selectedReservationDate');
+            
+            if (!dateInput.value) {
+                // Show empty state if no date selected
+                calendarDiv.innerHTML = '<div style="text-align:center; color:#64748b; padding:1rem;"><i class="fas fa-calendar"></i> Select a date above to view availability</div>';
+                return;
+            }
+
+            calendarDiv.innerHTML = '<div style="text-align:center; color:#64748b; padding:1rem;"><i class="fas fa-spinner fa-spin"></i> Loading calendar...</div>';
+            
+            try {
+                const startDate = dateInput.value;
+                const endDate = new Date(new Date(startDate).getTime() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+                
+                const response = await fetch(`/restorts/api/get_availability.php?start_date=${startDate}&end_date=${endDate}`);
+                const data = await response.json();
+                
+                if (data.success) {
+                    renderAvailabilityCalendar(data);
+                } else {
+                    calendarDiv.innerHTML = `<div style="text-align:center; color:#dc2626; padding:1rem;"><i class="fas fa-exclamation-circle"></i> Error loading availability</div>`;
+                }
+            } catch (error) {
+                console.error('Availability fetch error:', error);
+                calendarDiv.innerHTML = '<div style="text-align:center; color:#dc2626; padding:1rem;"><i class="fas fa-exclamation-circle"></i> Failed to load availability</div>';
+            }
+        }
+
+        // Render the availability calendar with color-coded dates
+        function renderAvailabilityCalendar(data) {
+            const calendarDiv = document.getElementById('availabilityCalendar');
+            const dates = data.dates || [];
+            
+            if (dates.length === 0) {
+                calendarDiv.innerHTML = '<div style="text-align:center; color:#64748b; padding:1rem;">No dates available</div>';
+                return;
+            }
+
+            let html = '<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(55px, 1fr)); gap:0.4rem; padding:0.25rem;">';
+            
+            dates.forEach(date => {
+                const dateObj = new Date(date);
+                const dayName = dateObj.toLocaleDateString('en-PH', { weekday: 'short' });
+                const dayNum = dateObj.getDate();
+                
+                // Calculate overall availability (room + cottages combined status)
+                let maxAvailable = 0;
+                let anyFullyBooked = false;
+                
+                Object.values(data.availability || {}).forEach(item => {
+                    if (item.daily && item.daily[date]) {
+                        const dayAvail = item.daily[date];
+                        maxAvailable = Math.max(maxAvailable, dayAvail.available);
+                        if (dayAvail.available === 0) anyFullyBooked = true;
+                    }
+                });
+
+                // Determine color
+                let bgColor = '#10b981'; // Green - plenty available
+                let textColor = '#ffffff';
+                let statusText = 'Available';
+                
+                if (anyFullyBooked && maxAvailable === 0) {
+                    bgColor = '#ef4444'; // Red - fully booked
+                    statusText = 'Booked';
+                } else if (maxAvailable <= 2) {
+                    bgColor = '#f59e0b'; // Orange - limited
+                    statusText = 'Limited';
+                }
+
+                html += `
+                    <div onclick="selectDateFromCalendar('${date}')" style="
+                        padding:0.35rem;
+                        border-radius:0.4rem;
+                        background:${bgColor};
+                        color:${textColor};
+                        cursor:pointer;
+                        text-align:center;
+                        transition:all 0.2s ease;
+                        border:2px solid transparent;
+                    " 
+                    onmouseover="this.style.transform='scale(1.05)'; this.style.boxShadow='0 2px 8px rgba(0,0,0,0.15)';"
+                    onmouseout="this.style.transform='scale(1)'; this.style.boxShadow='none';"
+                    title="${statusText}">
+                        <div style="font-size:0.65rem; font-weight:700; opacity:0.9; line-height:1;">${dayName}</div>
+                        <div style="font-size:0.85rem; font-weight:800; line-height:1;">${dayNum}</div>
+                        <div style="font-size:0.55rem; opacity:0.85; line-height:1;">${maxAvailable}s</div>
+                    </div>
+                `;
+            });
+            
+            html += '</div>';
+            calendarDiv.innerHTML = html;
+
+            // Show summary
+            updateAvailabilitySummary(data);
+        }
+
+        // Update the availability summary text
+        function updateAvailabilitySummary(data) {
+            const summaryDiv = document.getElementById('availabilitySummary');
+            const summaryText = document.getElementById('summaryText');
+            
+            if (!data.dates || data.dates.length === 0) {
+                summaryDiv.style.display = 'none';
+                return;
+            }
+
+            const today = new Date().toISOString().split('T')[0];
+            const fullyBookedDates = data.dates.filter(date => {
+                const availability = data.availability || {};
+                return Object.values(availability).every(item => 
+                    !item.daily || !item.daily[date] || item.daily[date].available === 0
+                );
+            });
+
+            let message = `📅 Showing ${data.dates.length} days of availability. `;
+            if (fullyBookedDates.length > 0) {
+                message += `⚠️ ${fullyBookedDates.length} days are fully booked.`;
+            } else {
+                message += `✅ All dates have at least one available room or cottage.`;
+            }
+
+            summaryText.textContent = message;
+            summaryDiv.style.display = 'block';
+        }
+
+        // Select date from calendar and update the date input
+        function selectDateFromCalendar(date) {
+            const dateInput = document.getElementById('selectedReservationDate');
+            dateInput.value = date;
+            
+            // Trigger change event to refresh calendar
+            loadCalendarAvailability();
+            
+            // Update footer preview
+            const dateBtn = document.querySelector('.btn-select-date');
+            const formattedDate = new Date(date).toLocaleDateString('en-PH', { 
+                month: 'short', 
+                day: 'numeric'
+            });
+            dateBtn.style.borderColor = '#ffc107';
+            dateBtn.style.background = '#fffbeb';
+        }
+
+        // Update availability badges for all rooms/cottages in real-time
+        async function updateAvailabilityBadges() {
+            if (!selectedDate) return;
+
+            try {
+                const response = await fetch(`/restorts/api/get_availability.php?start_date=${selectedDate}&end_date=${selectedDate}`);
+                const data = await response.json();
+                
+                if (!data.success) return;
+
+                // Update each room/cottage card
+                const bookingCards = document.querySelectorAll('.booking-card');
+                bookingCards.forEach(card => {
+                    const roomName = card.getAttribute('data-room-name');
+                    const badge = card.querySelector('.availability-badge');
+                    const addBtn = card.querySelector('.btn-add');
+                    
+                    if (badge && data.availability && data.availability[roomName]) {
+                        const dayData = data.availability[roomName].daily[selectedDate];
+                        if (dayData) {
+                            const available = dayData.available > 0;
+                            const badgeClass = available ? 'available' : 'unavailable';
+                            const badgeText = available ? `${dayData.available} available` : 'Unavailable';
+                            const icon = available ? 'fa-check-circle' : 'fa-times-circle';
+                            
+                            badge.className = `availability-badge ${badgeClass}`;
+                            badge.innerHTML = `<i class="fas ${icon}"></i> ${badgeText}`;
+                            
+                            // Disable/enable add button
+                            if (addBtn) {
+                                addBtn.disabled = !available;
+                                addBtn.style.opacity = available ? '1' : '0.5';
+                                addBtn.style.cursor = available ? 'pointer' : 'not-allowed';
+                            }
+                        }
+                    }
+                });
+            } catch (error) {
+                console.error('Error updating availability badges:', error);
+            }
+        }
+
         document.addEventListener('DOMContentLoaded', () => {
             setActiveTab('rooms');
             setToggle('day');
@@ -1611,6 +1838,18 @@ PAGE_HEAD;
                 if (dateNotice) {
                     dateNotice.style.display = 'none';
                 }
+                
+                // Update availability badges for selected date
+                updateAvailabilityBadges();
+            }
+            
+            // Load initial calendar when modal opens
+            const datePickerModal = document.getElementById('datePickerModal');
+            if (datePickerModal) {
+                const originalDisplay = document.querySelector('.btn-select-date').onclick;
+                document.querySelector('.btn-select-date').addEventListener('click', () => {
+                    setTimeout(() => loadCalendarAvailability(), 100);
+                });
             }
         });
     </script>
